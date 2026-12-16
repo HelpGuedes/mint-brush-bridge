@@ -1,6 +1,7 @@
 build/
 __pycache__/
 *.apk
+!apk/*.apk
 *.idsig
 
 # Signing keys never belong here

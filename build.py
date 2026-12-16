@@ -5,9 +5,9 @@
 Needs Python 3.8, a JDK (17 or newer) and the Android SDK with one platform and
 one build-tools version. Android Studio brings all of that.
 
-Signing: MBB_KEYSTORE and MBB_KEYSTORE_PASSWORD, as the release workflow sets them,
-or the folder ../mint-brush-signing. Without either the APK is signed with a throwaway
-key and called "unofficial": it works, but cannot update a released version.
+Releases are signed on the maintainer's PC, with the key in ../mint-brush-signing. Without
+that folder the APK is signed with a throwaway key and called "unofficial": it works, but
+cannot update a released version.
 """
 import os
 import re
@@ -47,8 +47,6 @@ def run(*command, secret=None):
 
 def signing_key(java):
     """(keystore, password, official)"""
-    if os.environ.get("MBB_KEYSTORE"):
-        return Path(os.environ["MBB_KEYSTORE"]), os.environ["MBB_KEYSTORE_PASSWORD"], True
     if (SIGNING / "release.keystore").exists():
         return SIGNING / "release.keystore", (SIGNING / "password.txt").read_text().strip(), True
     key = BUILD / "throwaway.keystore"
@@ -90,6 +88,7 @@ def main():
     certificate = re.search(r"SHA-256 digest: (\w+)", run(*signer, "verify", "--print-certs", out))[1]
     Path(f"{out}.idsig").unlink(missing_ok=True)
     print(f"{out.name}, {out.stat().st_size} bytes\nsigned by {certificate}")
+    return out, official
 
 
 if __name__ == "__main__":

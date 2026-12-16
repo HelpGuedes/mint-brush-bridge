@@ -1,4 +1,4 @@
-# A tag like v0.2.0 builds, signs and publishes that version. Obtainium reads the releases.
+# A tag like v0.2.0 publishes the signed APK in apk/ as that version. Obtainium reads the releases.
 name: Release
 on:
   push:
@@ -19,23 +19,12 @@ jobs:
           name=$(python3 -c 'import build; print(build.version()[0])')
           test "v$name" = "$GITHUB_REF_NAME" || { echo "The app says $name, the tag says $GITHUB_REF_NAME"; exit 1; }
           echo "VERSION=$name" >> "$GITHUB_ENV"
-      - name: Build and sign
-        env:
-          KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
-          MBB_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
-          MBB_KEYSTORE: ${{ runner.temp }}/release.keystore
-        run: |
-          stop() { echo "::error::$1"; exit 1; }
-          test -n "$KEYSTORE" || stop "The secret SIGNING_KEYSTORE is missing"
-          test -n "$MBB_KEYSTORE_PASSWORD" || stop "The secret SIGNING_PASSWORD is missing"
-          echo "$KEYSTORE" | base64 -d > "$MBB_KEYSTORE" || stop "SIGNING_KEYSTORE is not the complete text of the key"
-          keytool -list -keystore "$MBB_KEYSTORE" -storepass:env MBB_KEYSTORE_PASSWORD > /dev/null || stop "SIGNING_PASSWORD does not open this key"
-          python3 build.py
-          rm "$MBB_KEYSTORE"
+      - name: The code must build and pass its tests
+        run: python3 build.py
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          apk="mint-brush-bridge-$VERSION.apk"
+          apk="apk/mint-brush-bridge-$VERSION.apk"
           { python3 release.py --notes "$VERSION"; echo; echo "SHA-256 of the APK: \`$(sha256sum "$apk" | cut -d' ' -f1)\`"; } > notes.md
           gh release create "$GITHUB_REF_NAME" "$apk" --verify-tag --title "Mint Brush Bridge $VERSION" --notes-file notes.md

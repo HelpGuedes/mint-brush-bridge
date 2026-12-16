@@ -82,10 +82,9 @@ python release.py 0.2.0
 ```
 
 First describe the changes under `## 0.2.0` in `CHANGELOG.md`. The script sets the version, builds,
-tags and pushes. GitHub then builds, signs and publishes it, and Obtainium offers the update.
-
-The workflow needs two repository secrets: `SIGNING_KEYSTORE` (the keystore, base64) and
-`SIGNING_PASSWORD`. Releases must always be signed with the same key, or Android refuses the update.
+signs and puts the APK in `apk/`, tags and pushes. GitHub then publishes that APK, and Obtainium offers
+the update. This works only on the PC with the signing key: Android refuses an update that was signed
+with another one.
 </details>
 
 | File | What it does |

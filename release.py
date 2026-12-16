@@ -3,10 +3,11 @@
     py release.py 0.2.0
 
 First write what changed under "## 0.2.0" in CHANGELOG.md. This script then sets the version,
-builds and tests, commits, tags and pushes. GitHub builds the tag again, signs it and
-makes the release (.github/workflows/release.yml).
+builds, tests and signs the APK here, puts it in apk/, commits, tags and pushes. GitHub then
+builds and tests the code too, and publishes that APK (.github/workflows/release.yml).
 """
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -28,6 +29,17 @@ def notes(version):
     text = (HERE / "CHANGELOG.md").read_text("utf-8")
     found = re.search(rf"^## {re.escape(version)}\b.*?\n(.*?)(?=^## |\Z)", text, re.S | re.M)
     return found[1].strip() if found else ""
+
+
+def place_apk():
+    """Builds the signed APK into apk/, in place of the version before."""
+    apk, official = build.main()
+    if not official:
+        sys.exit("Only the PC with the signing key can make a release")
+    folder = HERE / "apk"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    shutil.move(apk, folder / apk.name)
 
 
 def main():
@@ -53,11 +65,12 @@ def main():
     before = manifest.read_text("utf-8")
     manifest.write_text(before.replace(f'versionName="{old}"', f'versionName="{new}"').replace(f'versionCode="{code}"', f'versionCode="{code + 1}"'), "utf-8", newline="\n")
     try:
-        build.main()
+        place_apk()
     except BaseException:
         manifest.write_text(before, "utf-8", newline="\n")
         raise
-    git("commit", "-am", f"Release {new}")
+    git("add", "-A")
+    git("commit", "-m", f"Release {new}")
     git("tag", f"v{new}")
     git("push", "--atomic", "origin", "main", f"v{new}")
     print(f"Pushed v{new}. GitHub publishes it in a minute or two.")
