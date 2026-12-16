@@ -25,8 +25,11 @@ jobs:
           MBB_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
           MBB_KEYSTORE: ${{ runner.temp }}/release.keystore
         run: |
-          test -n "$KEYSTORE" || { echo "The secret SIGNING_KEYSTORE is missing"; exit 1; }
-          echo "$KEYSTORE" | base64 -d > "$MBB_KEYSTORE"
+          stop() { echo "::error::$1"; exit 1; }
+          test -n "$KEYSTORE" || stop "The secret SIGNING_KEYSTORE is missing"
+          test -n "$MBB_KEYSTORE_PASSWORD" || stop "The secret SIGNING_PASSWORD is missing"
+          echo "$KEYSTORE" | base64 -d > "$MBB_KEYSTORE" || stop "SIGNING_KEYSTORE is not the complete text of the key"
+          keytool -list -keystore "$MBB_KEYSTORE" -storepass:env MBB_KEYSTORE_PASSWORD > /dev/null || stop "SIGNING_PASSWORD does not open this key"
           python3 build.py
           rm "$MBB_KEYSTORE"
       - name: Publish
