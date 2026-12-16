@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1
+
+- No more endless connecting and disconnecting: after three failed tries the app reads the brush's
+  broadcasts, which still give the time and too much pressure. Connect tries again
+- Says so when the brush is paired with the phone, which it does not need and can cause this
+- Events show why and when the brush hung up, and what it broadcasts
+
 ## 0.1.0
 
 First release. Not yet tried with a real brush and real glasses.
