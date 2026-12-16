@@ -1,0 +1,9 @@
+build/
+__pycache__/
+*.apk
+*.idsig
+
+# Signing keys never belong here
+*.keystore
+*.jks
+password.txt
