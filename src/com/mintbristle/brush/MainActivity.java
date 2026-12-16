@@ -178,6 +178,9 @@ public final class MainActivity extends Activity {
             if (b.battery != BrushCodec.NONE) parts.add("Battery " + b.battery + "%");
             parts.add(link == BrushReader.CONNECTED ? "connected" : "read from its broadcasts");
             detail = String.join(", ", parts);
+            if (link == BrushReader.HEARING && service.listenOnly()) detail += service.brushPaired()
+                ? "\nIt keeps hanging up. Your phone has the brush paired, which it does not need: forget \"Oral-B Toothbrush\" in the Bluetooth settings, then press Connect."
+                : "\nIt keeps hanging up, so pressure only shows OK or too hard. Press Connect to try again.";
         }
         set(brushDetail, detail);
         set(connect, link == BrushReader.CONNECTED ? "Reconnect" : "Connect to brush");

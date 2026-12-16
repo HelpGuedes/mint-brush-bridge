@@ -52,6 +52,8 @@ public final class BrushService extends Service implements BrushReader.Listener 
     static String logText() { synchronized (LOG) { return String.join("\n", LOG); } }
 
     int brushLink() { return reader == null ? 0 : reader.link(); }
+    boolean listenOnly() { return reader != null && reader.gaveUp(); }
+    boolean brushPaired() { return reader != null && reader.paired(); }
     BrushCodec.Brush brush() { return reader == null ? new BrushCodec.Brush() : reader.brush(); }
 
     @Override public IBinder onBind(Intent intent) { return null; }

@@ -11,7 +11,7 @@ Oral-B iO6  ── Bluetooth ──▶  Mint Brush Bridge  ── Bluetooth ─�
 <img src="docs/screenshot.png" width="280" alt="The app: one card for the brush with a Connect to brush button, one for the glasses, and a list of events">
 
 > **Early version.** It has been tested with a simulated brush and in an Android emulator, but not
-> yet with a real brush and real glasses. See [What is not certain yet](#what-is-not-certain-yet).
+> yet through a whole session with a real brush and real glasses. See [What is not certain yet](#what-is-not-certain-yet).
 
 ## Install
 
@@ -42,6 +42,7 @@ The app keeps working with the screen off. Its notification has a **Stop** butto
 | You see | Try |
 | --- | --- |
 | Looking for your brush | Wake the brush, bring it closer, and make sure the Oral-B app is closed |
+| It keeps hanging up | If *Oral-B Toothbrush* is in the phone's Bluetooth settings, forget it there: the brush needs no pairing. Then press Connect |
 | Glasses: App not open on the glasses | Open Mint Bristle Lens in the MemoMind app |
 | Glasses: Connecting, and it stays that way | With the tooth chart on the glasses, swipe the MemoMind app away and wait 20 seconds |
 
@@ -90,6 +91,7 @@ with another one.
 | File | What it does |
 | --- | --- |
 | `BrushReader.java` | Finds and follows the brush |
+| `ConnectRules.java` | When to connect, and when to leave the brush alone |
 | `BrushCodec.java` | The brush's bytes |
 | `GlassesLink.java` | The connection to the glasses |
 | `GlassesMessages.java` | MemoMind's message format |

@@ -40,7 +40,8 @@ final class BrushReader {
     }
 
     private static final UUID CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
-    private static final long HEARD = 10_000, AWAKE = 3_000, OPERATION = 8_000, CONNECT = 15_000, RETRY = 5_000;
+    private static final long HEARD = 10_000, OPERATION = 8_000, CONNECT = 15_000;
+    private static final long SETTLE = 600; // give a new connection a moment before asking for anything
     private static final long SCAN_AGAIN = 20 * 60_000; // Android slows down scans that run for half an hour
     private static final long SAVE_WAIT = 115_000;
 
@@ -59,11 +60,14 @@ final class BrushReader {
     private final BrushCodec.Brush brush = new BrushCodec.Brush();
     private final ArrayDeque<Step> steps = new ArrayDeque<>();
 
-    private boolean running, scanning, connected, following, readOnce, broadcastsThisTime, timeFresh;
+    private final ConnectRules rules = new ConnectRules();
+    private boolean running, scanning, connected, following, timeFresh;
+    private int loggedRaw = -1;
+    private long loggedAt;
     private String address; // the brush being followed
     private BluetoothGatt gatt;
     private Step waiting;
-    private long waitingSince, heardAt, connectAfter, scanSince, timeAt, connectSince;
+    private long waitingSince, heardAt, scanSince, timeAt, connectSince;
     private int saveRequest = -1, saveSeconds;
     private long saveSince;
     private boolean saving;
@@ -95,8 +99,7 @@ final class BrushReader {
 
     /** Look for it now and connect, also when it was left alone before. */
     void connect() {
-        readOnce = broadcastsThisTime = false;
-        connectAfter = now();
+        rules.pressed(now());
         if (gatt == null) listener.onLog("looking for the brush");
     }
 
@@ -144,9 +147,20 @@ final class BrushReader {
     }
 
     private boolean wantConnection(long now) {
-        if (address == null || now - heardAt > AWAKE || now < connectAfter || brush.activity == BrushCodec.OFF) return false;
-        if (saveRequest >= 0 && !brush.brushing()) return true;
-        return brush.brushing() ? !broadcastsThisTime : !readOnce;
+        return address != null && rules.want(now, now - heardAt, brush.brushing(), brush.activity == BrushCodec.OFF, saveRequest >= 0);
+    }
+
+    /** True when its connections keep failing and only its broadcasts are used. */
+    boolean gaveUp() { return rules.gaveUp(); }
+
+    /** The brush needs no pairing, and an old one can make Android cut every connection. */
+    boolean paired() { return address != null && adapter.isEnabled() && adapter.getRemoteDevice(address).getBondState() != BluetoothDevice.BOND_NONE; }
+
+    private void missed() {
+        if (rules.missed(now(), brush.brushing())) {
+            listener.onLog("the brush keeps hanging up: reading its broadcasts instead");
+            if (paired()) listener.onLog("the brush is paired with this phone; remove it in the Bluetooth settings");
+        }
     }
 
     // ---- broadcasts ----
@@ -189,8 +203,19 @@ final class BrushReader {
         address = from;
         heardAt = now;
         brush.rssi = result.getRssi();
-        if (!brush.brushing()) broadcastsThisTime = false;
+        if (!brush.brushing()) rules.notBrushing();
+        logBroadcast(record.getManufacturerSpecificData(BrushCodec.COMPANY), now);
         listener.onBrush(link(), brush);
+    }
+
+    /** One line when the brush changes what it does, and every ten seconds while brushing. */
+    private void logBroadcast(byte[] data, long now) {
+        if (brush.raw == loggedRaw && !(brush.activity == BrushCodec.BRUSHING && now - loggedAt > 10_000)) return;
+        loggedRaw = brush.raw;
+        loggedAt = now;
+        StringBuilder hex = new StringBuilder();
+        for (byte b : data) hex.append(String.format(" %02X", b));
+        listener.onLog("broadcast: state " + brush.raw + ", " + brush.seconds + " s," + hex);
     }
 
     // ---- connection ----
@@ -198,10 +223,10 @@ final class BrushReader {
     private void openGatt(long now) {
         stopScan();
         connectSince = now;
-        listener.onLog(brush.brushing() ? "connecting while brushing" : "connecting");
+        listener.onLog((brush.brushing() ? "connecting while brushing" : "connecting") + (paired() ? " (paired with this phone)" : ""));
         BluetoothDevice device = adapter.getRemoteDevice(address);
         gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, handler);
-        if (gatt == null) { connectAfter = now + RETRY; return; }
+        if (gatt == null) { missed(); return; }
         listener.onBrush(CONNECTING, brush);
     }
 
@@ -216,8 +241,7 @@ final class BrushReader {
 
     private void failed(String why) {
         listener.onLog("brush connection failed: " + why);
-        if (brush.brushing()) broadcastsThisTime = true;
-        connectAfter = now() + RETRY;
+        missed();
         if (saving) finishSave(3);
         closeGatt();
     }
@@ -245,7 +269,8 @@ final class BrushReader {
             if (step.required) { refused(step, c == null ? "the brush has no " : "Android refused "); return; }
         }
         if (gatt != null && waiting == null && !following) {
-            following = readOnce = true;
+            following = true;
+            rules.following();
             listener.onLog("following the brush, battery " + (brush.battery == BrushCodec.NONE ? "unknown" : brush.battery + " %"));
             listener.onBrush(CONNECTED, brush);
         }
@@ -281,15 +306,17 @@ final class BrushReader {
                     connected = true;
                     waiting = new Step('d', 0xFF00, true, null);
                     waitingSince = now();
-                    if (!g.discoverServices()) failed("services refused");
+                    listener.onLog("connected after " + (now() - connectSince) + " ms");
+                    handler.postDelayed(() -> { if (g == gatt && !g.discoverServices()) failed("services refused"); }, SETTLE);
                 } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
                     if (!connected) { failed("status " + status); return; }
-                    listener.onLog(brush.brushing() ? "connection dropped while brushing, status " + status : "brush ended the connection");
-                    if (brush.brushing()) broadcastsThisTime = true;
+                    String at = waiting != null ? (waiting.what == 'd' ? " while listing services" : " at " + Integer.toHexString(waiting.target)) : "";
+                    boolean expected = following && !brush.brushing();
+                    listener.onLog("brush hung up after " + (now() - connectSince) + " ms" + at + ", status " + status);
+                    // An idle brush hangs up by itself after half a minute. Anything else went wrong.
+                    if (!expected) missed();
                     if (saving) finishSave(3);
                     closeGatt();
-                    heardAt = now();
-                    scanSince = 0;
                 }
             });
         }
@@ -359,7 +386,7 @@ final class BrushReader {
                     timeAt = now();
                     listener.onLog("brushing started");
                 }
-                if (!brush.brushing()) broadcastsThisTime = false;
+                if (!brush.brushing()) rules.notBrushing();
                 break;
             }
             case BrushCodec.TIME:
