@@ -69,7 +69,7 @@ def main():
     javac = [java / f"javac{EXE}", "-encoding", "UTF-8", "-Xlint:-options", "-nowarn"]
 
     # The parts without Android are tested right here.
-    run(*javac, "-d", BUILD / "test", package / "BrushCodec.java", package / "GlassesMessages.java", package / "ConnectRules.java",
+    run(*javac, "-d", BUILD / "test", package / "BrushCodec.java", package / "GlassesMessages.java", package / "ConnectRules.java", package / "BorrowRules.java",
         *(HERE / "test/com/mintbristle/brush").glob("*.java"))
     for name in ("CodecTest", "RulesTest"):
         print(run(java / f"java{EXE}", "-cp", BUILD / "test", f"com.mintbristle.brush.{name}").strip())

@@ -38,6 +38,7 @@ public final class BrushService extends Service implements BrushReader.Listener 
     private GlassesLink glasses;
     int glassesState = GlassesLink.OFF;
     String glassesHow = "";
+    private final BorrowRules borrow = new BorrowRules();
     private byte[] sent = new byte[0];
     private long sentAt;
 
@@ -118,7 +119,11 @@ public final class BrushService extends Service implements BrushReader.Listener 
 
     /** A change goes out at once; otherwise every second while brushing, and every three to say we are here. */
     private void pass(boolean news) {
-        if (glasses == null || !reader.timeKnown()) return;
+        if (glasses == null) return;
+        boolean heard = reader.link() == BrushReader.CONNECTED || reader.link() == BrushReader.HEARING;
+        borrow.brush(SystemClock.elapsedRealtime(), reader.brush().activity, heard);
+        glasses.need(borrow.need(SystemClock.elapsedRealtime()));
+        if (!reader.timeKnown()) return;
         byte[] payload = GlassesMessages.brush(reader.link(), reader.brush());
         long now = SystemClock.elapsedRealtime();
         boolean changed = !Arrays.equals(payload, sent);
@@ -131,7 +136,10 @@ public final class BrushService extends Service implements BrushReader.Listener 
 
     @Override public void onBrush(int link, BrushCodec.Brush brush) { pass(true); }
     @Override public void onSaved(int request, int result, int seconds) {
-        if (glasses != null) glasses.sendNow(GlassesMessages.saved(request, result, seconds));
+        if (glasses == null) return;
+        borrow.message(SystemClock.elapsedRealtime());
+        glasses.need(true);
+        glasses.sendNow(GlassesMessages.saved(request, result, seconds));
     }
     @Override public void onLog(String text) { log(text); }
 

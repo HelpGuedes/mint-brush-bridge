@@ -57,6 +57,29 @@ public final class RulesTest {
         same(false, rules.want(60_000, 4_000, true, false, false));
         same(false, rules.want(60_000, 100, true, true, false));
 
+        // The glasses are only borrowed while brushing.
+        BorrowRules borrow = new BorrowRules();
+        same(false, borrow.need(0));
+        for (long now = 0; now < 60_000; now += 500) { borrow.brush(now, BrushCodec.IDLE, true); same(false, borrow.need(now)); }
+        borrow.brush(60_000, BrushCodec.BRUSHING, true);
+        same(true, borrow.need(60_000));
+        // Paused: kept for as long as the session can still go on.
+        for (long now = 61_000; now < 120_000; now += 500) borrow.brush(now, BrushCodec.PAUSED, true);
+        same(true, borrow.need(120_000));
+        same(false, borrow.need(126_000));
+        // Switched off: given back after eight seconds, however often it is repeated.
+        borrow.brush(200_000, BrushCodec.BRUSHING, true);
+        for (long now = 201_000; now < 209_500; now += 500) borrow.brush(now, BrushCodec.IDLE, true);
+        same(true, borrow.need(208_900));
+        same(false, borrow.need(209_100));
+        // Out of reach while brushing: not held for ever.
+        borrow.brush(300_000, BrushCodec.BRUSHING, true);
+        borrow.brush(310_000, BrushCodec.BRUSHING, false);
+        same(false, borrow.need(365_100));
+        borrow.message(400_000);
+        same(true, borrow.need(407_000));
+        same(false, borrow.need(408_100));
+
         System.out.println(checks + " checks of the connection rules passed");
     }
 }

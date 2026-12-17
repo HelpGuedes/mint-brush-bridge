@@ -188,9 +188,9 @@ public final class MainActivity extends Activity {
         int glasses = service == null ? GlassesLink.OFF : service.glassesState;
         BluetoothDevice device = allowed() ? chosenGlasses(this, adapter()) : null;
         set(glassesState, glasses == GlassesLink.CONNECTED ? "Connected" : glasses == GlassesLink.NO_PLUGIN ? "App not open on the glasses"
-            : glasses == GlassesLink.TRYING ? "Connecting" : device == null ? "None chosen" : "Not connected");
+            : glasses == GlassesLink.WAITING ? "Ready" : glasses == GlassesLink.TRYING ? "Connecting" : device == null ? "None chosen" : "Not connected");
         set(glassesDetail, (device == null ? "Choose the glasses you paired with this phone." : name(device))
-            + (glasses == GlassesLink.CONNECTED ? ", " + service.glassesHow : glasses == GlassesLink.NO_PLUGIN ? ". Open Mint Bristle Lens in the MemoMind app." : ""));
+            + (glasses == GlassesLink.CONNECTED ? ", " + service.glassesHow : glasses == GlassesLink.NO_PLUGIN ? ". Open Mint Bristle Lens in the MemoMind app." : glasses == GlassesLink.WAITING ? ". Connects when you start brushing." : ""));
         stop.setVisibility(service == null ? View.GONE : View.VISIBLE);
         set(log, BrushService.logText().isEmpty() ? "Nothing yet" : firstLines(BrushService.logText(), 40));
     }

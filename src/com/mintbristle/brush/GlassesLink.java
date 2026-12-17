@@ -24,12 +24,14 @@ import java.util.concurrent.TimeUnit;
 /**
  * The connection to the glasses, after MemoMind's Bluetooth guide. It documents two ways in, and not
  * which one a given firmware offers while MemoMind's own app is connected. So this tries them in turn,
- * and only counts one as connected once the glasses have answered a heartbeat.
+ * and only counts one as connected once the glasses have answered a heartbeat. Low energy comes first:
+ * it can be shared with MemoMind's app. The serial ways cannot, so those are only borrowed.
  */
 @SuppressLint("MissingPermission")
 @SuppressWarnings("deprecation")
 final class GlassesLink extends Thread {
-    static final int OFF = 0, TRYING = 1, CONNECTED = 2, NO_PLUGIN = 3;
+    static final int OFF = 0, TRYING = 1, CONNECTED = 2, NO_PLUGIN = 3, WAITING = 4;
+    private static final int LOW_ENERGY = 0, UNSECURED = 1, SECURED = 2;
 
     interface Listener {
         void onGlasses(int state, String how);
@@ -63,6 +65,8 @@ final class GlassesLink extends Thread {
     private byte[] latest; // the newest brush report; older ones are not worth sending
     private int event;
     private int state = -1;
+    private volatile boolean needed;
+    private int lowEnergyMisses; // after two, it is not asked again until the next start
 
     GlassesLink(Context context, BluetoothAdapter adapter, BluetoothDevice device, Listener listener) {
         super("glasses");
@@ -74,6 +78,13 @@ final class GlassesLink extends Thread {
 
     void report(byte[] payload) { synchronized (news) { latest = payload; news.notifyAll(); } }
     void sendNow(byte[] payload) { urgent.offer(payload); synchronized (news) { news.notifyAll(); } }
+
+    /** Whether there is brushing to pass on. Without it a borrowed connection is given back. */
+    void need(boolean now) {
+        if (needed == now) return;
+        needed = now;
+        synchronized (news) { news.notifyAll(); }
+    }
 
     void end() {
         running = false;
@@ -89,23 +100,31 @@ final class GlassesLink extends Thread {
     }
 
     @Override public void run() {
-        long pause = 3_000;
+        long pause = 1_000;
         while (running) {
-            tell(TRYING, "");
-            for (int way = 0; running && way < 3; way++) {
-                String name = new String[] {"serial", "serial, unsecured", "low energy"}[way];
-                if (!open(way, name)) continue;
-                pause = 3_000;
+            for (int way = LOW_ENERGY; running && way <= SECURED; way++) {
+                if (way == LOW_ENERGY ? lowEnergyMisses >= 2 : !needed) continue;
+                tell(TRYING, "");
+                String name = new String[] {"low energy", "serial", "serial, secured"}[way];
+                if (!open(way, name)) { if (way == LOW_ENERGY) lowEnergyMisses++; continue; }
+                pause = 1_000;
+                long since = SystemClock.elapsedRealtime();
                 listener.onLog("glasses connected: " + name);
-                talk(name);
-                listener.onLog("glasses connection ended");
+                String why = talk(name, way != LOW_ENERGY);
+                long lasted = SystemClock.elapsedRealtime() - since;
+                listener.onLog("glasses connection ended after " + lasted / 1000 + " s: " + why);
+                // One that does not last is no better than none: the serial way gets its turn.
+                if (way == LOW_ENERGY) lowEnergyMisses = lasted > 10_000 ? 0 : lowEnergyMisses + 1;
                 break;
             }
             close();
             if (!running) break;
-            tell(TRYING, "");
-            try { sleep(pause); } catch (InterruptedException e) { break; }
-            pause = Math.min(pause * 2, 20_000);
+            tell(needed || lowEnergyMisses < 2 ? TRYING : WAITING, "");
+            try {
+                if (needed) sleep(pause);
+                else synchronized (news) { if (!needed) news.wait(lowEnergyMisses < 2 ? 10_000 : 60_000); }
+            } catch (InterruptedException e) { break; }
+            pause = needed ? Math.min(pause * 2, 10_000) : 1_000;
         }
         close();
         tell(OFF, "");
@@ -121,7 +140,7 @@ final class GlassesLink extends Thread {
         broken = false;
         answers.clear();
         try {
-            pipe = way == 2 ? new LowEnergy() : new Serial(way == 1);
+            pipe = way == LOW_ENERGY ? new LowEnergy() : new Serial(way == UNSECURED);
             if (ask(GlassesMessages.heartbeat(nextEvent()), 3_000) != 0) throw new IOException("no answer to the heartbeat");
             return true;
         } catch (IOException | InterruptedException e) {
@@ -147,12 +166,14 @@ final class GlassesLink extends Thread {
         return NO_ANSWER;
     }
 
-    private void talk(String name) {
+    /** Returns why it ended. */
+    private String talk(String name, boolean borrowed) {
         int silent = 0;
         long beat = SystemClock.elapsedRealtime();
         int told = 0;
         try {
             while (running && !broken) {
+                if (borrowed && !needed && urgent.isEmpty()) return "given back to the MemoMind app";
                 byte[] payload = urgent.poll();
                 if (payload == null) {
                     synchronized (news) {
@@ -167,7 +188,7 @@ final class GlassesLink extends Thread {
                 else continue;
                 beat = SystemClock.elapsedRealtime();
                 if (status == NO_ANSWER) {
-                    if (++silent >= 4) { listener.onLog("glasses stopped answering"); return; }
+                    if (++silent >= 4) return "no more answers";
                     continue;
                 }
                 silent = 0;
@@ -177,8 +198,9 @@ final class GlassesLink extends Thread {
                 tell(status == 0 ? CONNECTED : NO_PLUGIN, name);
             }
         } catch (IOException | InterruptedException e) {
-            if (running) listener.onLog("glasses: " + e.getMessage());
+            return running ? String.valueOf(e.getMessage()) : "stopped";
         }
+        return running ? "the glasses hung up" : "stopped";
     }
 
     private void received(byte[] data, int count) {
@@ -237,7 +259,7 @@ final class GlassesLink extends Thread {
             gatt = device.connectGatt(context, false, this, BluetoothDevice.TRANSPORT_LE);
             if (gatt == null) throw new IOException("Android refused");
             try {
-                await("connection", 12_000);
+                await("connection", 8_000);
                 steps.clear();
                 if (gatt.requestMtu(247)) await("message size", 4_000);
                 steps.clear();
