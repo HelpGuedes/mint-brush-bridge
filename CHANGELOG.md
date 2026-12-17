@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2
+
+- Works with a real iO6 and real glasses: starts by itself, counts along and shows too much pressure
+- Uses the connection to the glasses only while you brush. Before, it held it all the time, which
+  could show "App disconnected" and keep the MemoMind app from closing the plugin
+- First tries a way in that can be shared with the MemoMind app
+- Events show how long each connection to the glasses lasted and why it ended
+
 ## 0.1.1
 
 - No more endless connecting and disconnecting: after three failed tries the app reads the brush's
